@@ -158,6 +158,17 @@
           <label>Custo fixo por mês</label>
           <div class="inline"><input type="number" id="flCustoFixoMes" value="120000" step="1000" min="0"><span class="unit">R$/mês</span></div>
         </div>
+
+                <h3>🌲 Compra da floresta</h3>
+                <div class="field"><label>Preço da floresta (valor total que vou pagar)</label>
+                  <div class="inline"><input type="number" id="flCompra" value="" step="1000" min="0" placeholder="0"><span class="unit">R$</span></div>
+                  <div id="flCompraInfo" style="font-size:12px;color:var(--muted);margin-top:6px"></div></div>
+
+                <h3>🎯 Quanto posso pagar?</h3>
+                <div class="field"><label>Margem que eu gostaria de ter</label>
+                  <div class="inline"><input type="number" id="flMargemAlvo" value="" step="1" max="100" placeholder="Ex.: 20"><span class="unit">%</span></div></div>
+                <div class="note" id="flAlvoBox"></div>
+                <button type="button" class="ghost" id="flUsarPreco" style="width:100%;margin-top:10px;display:none">Usar este preço na compra</button>
       </div>
     </div>
 
@@ -492,7 +503,9 @@ function renderFloresta(){
   const cTransp   = ton * tarifa;
   const cColheita = ton * colheita;
   const cFixo     = meses * custoFixoMes;
-  const custoTotal= cTransp + cColheita + cFixo;
+  const compra    = +document.getElementById('flCompra').value || 0;
+  const custoOper = cTransp + cColheita + cFixo; // tudo menos a compra da floresta
+  const custoTotal= custoOper + compra;
   const resultado = receita - custoTotal;
   const margem = receita ? resultado/receita*100 : 0;
 
@@ -505,13 +518,35 @@ function renderFloresta(){
     <div class="row"><span>(−) Transporte (${ton.toLocaleString('pt-BR')} ton × ${fmt(tarifa)})</span><span style="color:var(--danger)">−${fmt(cTransp)}</span></div>
     <div class="row"><span>(−) Colheita (${ton.toLocaleString('pt-BR')} ton × ${fmt(colheita)})</span><span style="color:var(--danger)">−${fmt(cColheita)}</span></div>
     <div class="row"><span>(−) Custo fixo (${meses} ${meses===1?'mês':'meses'} × ${fmt(custoFixoMes)})</span><span style="color:var(--danger)">−${fmt(cFixo)}</span></div>
+    <div class="row"><span>(−) Compra da floresta${ton && compra ? ` (${fmt(compra/ton)}/ton)` : ''}</span><span style="color:var(--danger)">−${fmt(compra)}</span></div>
     <div class="row"><span><b>Custo total</b></span><span><b>−${fmt(custoTotal)}</b></span></div>
     <div class="row" style="border-top:2px solid var(--border);margin-top:4px;padding-top:10px"><span><b>RESULTADO</b> (margem ${margem.toFixed(1)}%)</span><span style="font-weight:800;color:${resultado>=0?'var(--accent2)':'var(--danger)'}">${fmt(resultado)}</span></div>
   `;
+  document.getElementById('flCompraInfo').textContent = compra ? fmt(compra) + (ton ? ' · ' + fmt(compra/ton) + '/ton' : '') : '';
+  renderAlvo(ton, receita, custoOper);
+}
+
+// Margem desejada -> preço máximo da floresta:  receita × (1 − margem) − (transporte + colheita + custo fixo)
+let flPrecoAlvo = 0;
+function renderAlvo(ton, receita, custoOper){
+  const txt = document.getElementById('flMargemAlvo').value, box = document.getElementById('flAlvoBox'), btn = document.getElementById('flUsarPreco');
+  flPrecoAlvo = 0;
+  btn.style.display = 'none';
+  if(txt === ''){ box.innerHTML = 'Informe a margem para ver o preço a pagar na floresta.'; return; }
+  if(!receita){ box.innerHTML = 'Informe a tonelagem e o valor de venda para calcular o preço da floresta.'; return; }
+  const alvo = +txt || 0;
+  const precoMax = Math.floor((receita*(1 - alvo/100) - custoOper)*100 + 1e-4)/100;
+  if(precoMax <= 0){
+    box.innerHTML = `Com esses custos <b>não dá para chegar a ${alvo.toLocaleString('pt-BR')}%</b>: mesmo sem pagar nada pela floresta, a margem seria de ${((receita-custoOper)/receita*100).toFixed(1)}%.`;
+    return;
+  }
+  flPrecoAlvo = precoMax;
+  box.innerHTML = `Para ter <b>${alvo.toLocaleString('pt-BR')}%</b> de margem, pague até:<div style="font-size:22px;font-weight:800;color:var(--accent2);margin:4px 0">${fmt(precoMax)}</div>${fmt(precoMax/ton)} por tonelada · lucro de ${fmt(receita-custoOper-precoMax)}`;
+  btn.style.display = '';
 }
 
 // ---------- Salvar / carregar cenários de floresta ----------
-const FL_CAMPOS = ['flNome','flTon','flPreco','flTarifa','flColheita','flMeses','flCustoFixoMes'];
+const FL_CAMPOS = ['flNome','flTon','flPreco','flTarifa','flColheita','flMeses','flCustoFixoMes','flCompra','flMargemAlvo'];
 const FL_KEY = 'oyola_florestas';
 
 function flLer(){ try{ return JSON.parse(localStorage.getItem(FL_KEY)) || []; }catch(e){ return []; } }
@@ -519,7 +554,7 @@ function flGravar(arr){ localStorage.setItem(FL_KEY, JSON.stringify(arr)); }
 
 function flCalcResultado(d){
   const receita = (+d.flTon||0) * (+d.flPreco||0);
-  const custo = (+d.flTon||0)*((+d.flTarifa||0)+(+d.flColheita||0)) + (+d.flMeses||0)*(+d.flCustoFixoMes||0);
+  const custo = (+d.flTon||0)*((+d.flTarifa||0)+(+d.flColheita||0)) + (+d.flMeses||0)*(+d.flCustoFixoMes||0) + (+d.flCompra||0);
   return receita - custo;
 }
 
@@ -541,6 +576,7 @@ function flCarregar(nome){
   const reg = flLer().find(x=> x.flNome === nome);
   if(!reg) return;
   FL_CAMPOS.forEach(id=>{ if(reg[id]!==undefined) document.getElementById(id).value = reg[id]; });
+  ['flCompra','flMargemAlvo'].forEach(id=>{ if(reg[id]===undefined) document.getElementById(id).value = ''; }); // cenário antigo, sem compra
   renderFloresta();
 }
 
@@ -605,6 +641,7 @@ function flImportar(file){
 }
 
 document.getElementById('flSalvar').addEventListener('click', flSalvar);
+document.getElementById('flUsarPreco').addEventListener('click', ()=>{ document.getElementById('flCompra').value = flPrecoAlvo; renderFloresta(); });
 document.getElementById('flExportar').addEventListener('click', flExportar);
 document.getElementById('flImportar').addEventListener('click', ()=> document.getElementById('flImportFile').click());
 document.getElementById('flImportFile').addEventListener('change', function(){
@@ -744,7 +781,7 @@ document.querySelectorAll('.tab').forEach(t=>{
   });
 });
 
-['flTon','flPreco','flTarifa','flColheita','flMeses','flCustoFixoMes'].forEach(id=>{
+['flTon','flPreco','flTarifa','flColheita','flMeses','flCustoFixoMes','flCompra','flMargemAlvo'].forEach(id=>{
   document.getElementById(id).addEventListener('input',renderFloresta);
 });
 renderFloresta();
