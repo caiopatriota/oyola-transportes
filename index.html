@@ -83,6 +83,20 @@
   .ck-fotos .ck-fdel{position:absolute;top:4px;right:4px;padding:2px 7px;font-size:12px;background:var(--danger);color:#fff}
   @media(max-width:560px){.ck-in{font-size:16px}}
 
+  /* Inventário de toras (mesmo do oyola-app) */
+  .inv-item{border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:10px;background:var(--panel2)}
+  .inv-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
+  .inv-head span{font-weight:700;color:var(--txt);font-size:14px}
+  .inv-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
+  .inv-grid label{font-size:11px;margin-bottom:4px}
+  .inv-grid input,.inv-grid select{width:100%;min-width:0;height:40px;background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:8px 9px;color:var(--txt);font-size:14px;font-family:inherit}
+  .inv-grid input:focus,.inv-grid select:focus{outline:none;border-color:var(--accent)}
+  button.inv-del{background:var(--danger);color:#fff;padding:6px 12px;font-size:13px}
+  button.inv-add{background:var(--accent2);color:#fff}
+  .inv-summary{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:13px;color:var(--muted);margin-top:10px}
+  .inv-summary b{color:var(--txt);font-size:15px}
+  @media(max-width:560px){.inv-grid input,.inv-grid select{font-size:16px}}
+
   /* ====== Celular (iPhone etc.) ====== */
   @media(max-width:560px){
     body{padding-bottom:40px}
@@ -133,14 +147,19 @@
           <label>Nome da floresta / cenário</label>
           <input type="text" id="flNome" placeholder="Ex.: Santo Antônio - corte 2026" style="width:100%;background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:11px 12px;color:var(--txt);font-size:15px">
         </div>
-        <div class="field">
-          <label>Tonelagem total da floresta</label>
-          <div class="inline"><input type="number" id="flTon" value="0" step="1" min="0"><span class="unit">ton</span></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px">
+          <h3 style="margin:0">📦 Inventário de Toras</h3>
+          <button type="button" class="inv-add" id="flInvAdd" style="font-size:12px;padding:7px 12px">＋ Adicionar</button>
         </div>
-        <div class="field">
-          <label>Preço por tonelada (receita)</label>
-          <div class="inline"><input type="number" id="flPreco" value="339.45" step="0.01" min="0"><span class="unit">R$/ton</span></div>
+        <p style="font-size:12px;color:var(--muted);margin:0 0 10px">Adicione as categorias de toras e informe quantidade e valor de venda (por <b>tonelada</b> ou <b>estéreo</b>). O <b>preço por tonelada</b> é a <b>média ponderada</b> pela tonelagem.</p>
+        <div id="flInvBody"></div>
+        <div class="inv-summary">
+          <span>Tonelagem total: <b id="flInvTon">0 ton</b></span>
+          <span>Preço médio ponderado: <b id="flInvPreco">R$ 0,00/ton</b></span>
         </div>
+        <input type="hidden" id="flTon" value="0">
+        <input type="hidden" id="flPreco" value="0">
+
         <h3>Custos</h3>
         <div class="field">
           <label>Tarifa de transporte (manual)</label>
@@ -545,6 +564,88 @@ function renderAlvo(ton, receita, custoOper){
   btn.style.display = '';
 }
 
+// ---------- Inventário de Toras (por tonelada OU estéreo; média ponderada -> preço/ton) ----------
+// Cada item: {categoria, quantidade(ton), unidade:'ton'|'st', fator(estéreo por ton), valor}
+//  - unidade 'ton': valor é R$/ton  -> preço/ton do item = valor
+//  - unidade 'st' : valor é R$/m³(estéreo), quantidade em ton, fator = estéreos por tonelada
+//                   -> estéreos = quantidade × fator ; receita = estéreos × valor ; preço/ton = fator × valor
+let flInv = [{ categoria:'', quantidade:0, unidade:'ton', fator:0, valor:339.45 }];
+function flPrecoTonItem(r){
+  const valor = +r.valor || 0;
+  return r.unidade === 'st' ? (+r.fator || 0) * valor : valor;
+}
+function flInvCalc(){
+  let totTon = 0, receita = 0, equivSum = 0, equivN = 0;
+  for(const r of flInv){
+    const q = +r.quantidade || 0;
+    const precoTon = flPrecoTonItem(r);
+    totTon += q;
+    receita += q * precoTon;
+    if((+r.valor||0) > 0){ equivSum += precoTon; equivN++; }
+  }
+  // média ponderada pela tonelagem; sem tonelagem ainda, mostra a média simples dos preços/ton equivalentes
+  const precoMed = totTon > 0 ? receita/totTon : (equivN ? equivSum/equivN : 0);
+  return { totTon, receita, precoMed };
+}
+function flInvAplicar(){ // recalcula e reflete nos campos ocultos + resumo (sem redesenhar)
+  const { totTon, precoMed } = flInvCalc();
+  document.getElementById('flTon').value = totTon;
+  document.getElementById('flPreco').value = precoMed;
+  document.getElementById('flInvTon').textContent = totTon.toLocaleString('pt-BR') + ' ton';
+  document.getElementById('flInvPreco').textContent = fmt(precoMed) + '/ton';
+  // mostra o equivalente em R$/tonelada de cada item vendido por estéreo
+  flInv.forEach((r,i)=>{
+    const eq = document.getElementById('flInvEq'+i);
+    if(eq) eq.textContent = fmt(flPrecoTonItem(r));
+  });
+  renderFloresta();
+}
+function renderInv(){
+  const body = document.getElementById('flInvBody');
+  if(!body) return;
+  body.innerHTML = flInv.map((r,i)=>{
+    const est = r.unidade === 'st';
+    return `<div class="inv-item">
+      <div class="inv-head"><span>Inventário #${i+1}</span>
+        <button type="button" class="inv-del" data-i="${i}" title="Remover">🗑️</button></div>
+      <div class="inv-grid">
+        <div><label>Categoria</label><input type="text" class="fl-inv-f" data-i="${i}" data-k="categoria" value="${String(r.categoria||'').replace(/"/g,'&quot;')}" placeholder="Ex.: 8–14 m"></div>
+        <div><label>Quantidade (Toneladas)</label><input type="number" class="fl-inv-f" data-i="${i}" data-k="quantidade" value="${r.quantidade}" step="1" min="0" placeholder="0"></div>
+        <div><label>Unidade de Venda</label>
+          <select class="fl-inv-unidade" data-i="${i}">
+            <option value="ton"${!est?' selected':''}>Tonelada</option>
+            <option value="st"${est?' selected':''}>Metro Estéreo</option>
+          </select></div>
+        ${est ? `<div><label>Fator de Conversão <span class="tag">estéreo/ton</span></label><input type="number" class="fl-inv-f" data-i="${i}" data-k="fator" value="${r.fator}" step="0.01" min="0" placeholder="0.00"></div>` : ''}
+        <div><label>Valor de Venda (${est?'R$/m³':'R$/Ton'})</label><input type="number" class="fl-inv-f" data-i="${i}" data-k="valor" value="${r.valor}" step="0.01" min="0" placeholder="0,00"></div>
+        ${est ? `<div style="grid-column:1 / -1;font-size:12px;color:var(--muted);margin-top:2px">Equivale a <b id="flInvEq${i}" style="color:var(--txt)">R$ 0,00</b>/tonelada <span class="tag">fator × valor</span></div>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+  flInvAplicar();
+}
+// digitar num campo: atualiza estado e recalcula (sem redesenhar, p/ não perder o foco)
+document.addEventListener('input', e=>{
+  const f = e.target.closest('.fl-inv-f'); if(!f) return;
+  const i = +f.dataset.i, k = f.dataset.k;
+  if(!flInv[i]) return;
+  flInv[i][k] = (k === 'categoria') ? f.value : (+f.value || 0);
+  flInvAplicar();
+});
+// trocar a unidade: redesenha (mostra/oculta Fator e troca o rótulo do Valor)
+document.addEventListener('change', e=>{
+  const sel = e.target.closest('.fl-inv-unidade'); if(!sel) return;
+  const i = +sel.dataset.i; if(!flInv[i]) return;
+  flInv[i].unidade = sel.value;
+  renderInv();
+});
+// adicionar / remover item
+document.addEventListener('click', e=>{
+  if(e.target.closest('#flInvAdd')){ e.preventDefault(); flInv.push({categoria:'',quantidade:0,unidade:'ton',fator:0,valor:0}); renderInv(); return; }
+  const del = e.target.closest('.inv-del');
+  if(del){ e.preventDefault(); flInv.splice(+del.dataset.i,1); if(!flInv.length) flInv.push({categoria:'',quantidade:0,unidade:'ton',fator:0,valor:0}); renderInv(); }
+});
+
 // ---------- Salvar / carregar cenários de floresta ----------
 const FL_CAMPOS = ['flNome','flTon','flPreco','flTarifa','flColheita','flMeses','flCustoFixoMes','flCompra','flMargemAlvo'];
 const FL_KEY = 'oyola_florestas';
@@ -565,7 +666,7 @@ function flSalvar(){
   FL_CAMPOS.forEach(id=> dados[id] = document.getElementById(id).value);
   const arr = flLer();
   const i = arr.findIndex(x=> (x.flNome||'').toLowerCase() === nome.toLowerCase());
-  const reg = {...dados, ts: Date.now()};
+  const reg = {...dados, inv: JSON.parse(JSON.stringify(flInv)), ts: Date.now()};
   if(i>=0){ if(!confirm('Já existe um cenário "'+nome+'". Sobrescrever?')) return; arr[i] = reg; }
   else arr.push(reg);
   flGravar(arr);
@@ -577,7 +678,19 @@ function flCarregar(nome){
   if(!reg) return;
   FL_CAMPOS.forEach(id=>{ if(reg[id]!==undefined) document.getElementById(id).value = reg[id]; });
   ['flCompra','flMargemAlvo'].forEach(id=>{ if(reg[id]===undefined) document.getElementById(id).value = ''; }); // cenário antigo, sem compra
-  renderFloresta();
+  // restaura o inventário (compatível com formato antigo tipo/ton/preco; e cenários sem inventário)
+  if(Array.isArray(reg.inv) && reg.inv.length){
+    flInv = reg.inv.map(r=> ({
+      categoria: r.categoria ?? r.tipo ?? '',
+      quantidade: +(r.quantidade ?? r.ton) || 0,
+      unidade: r.unidade || 'ton',
+      fator: +r.fator || 0,
+      valor: +(r.valor ?? r.preco) || 0
+    }));
+  } else {
+    flInv = [{ categoria:'', quantidade:(+reg.flTon||0), unidade:'ton', fator:0, valor:(+reg.flPreco||0) }];
+  }
+  renderInv();
 }
 
 function flExcluir(nome){
@@ -781,10 +894,10 @@ document.querySelectorAll('.tab').forEach(t=>{
   });
 });
 
-['flTon','flPreco','flTarifa','flColheita','flMeses','flCustoFixoMes','flCompra','flMargemAlvo'].forEach(id=>{
+['flTarifa','flColheita','flMeses','flCustoFixoMes','flCompra','flMargemAlvo'].forEach(id=>{
   document.getElementById(id).addEventListener('input',renderFloresta);
 });
-renderFloresta();
+renderInv(); // desenha o inventário e já calcula tonelagem/preço médio -> renderFloresta
 
 // ---------- Eventos ----------
 ['kmAsf','kmChao','kmAsfV','kmChaoV','idaVolta','diesel','pCoefAsf','pCoefChao','pDieselRef','pSensDiesel'].forEach(id=>{
